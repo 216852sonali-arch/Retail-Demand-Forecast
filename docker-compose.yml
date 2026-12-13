@@ -1,0 +1,111 @@
+# Local / single-host deployment:  API (8000) + Airflow (8080) + Postgres.
+# First run:  cp .env.example .env && echo "AIRFLOW_UID=$(id -u)" >> .env
+#             docker compose build && docker compose --profile tools run --rm pipeline   # bootstrap data+model
+#             docker compose up -d
+name: retail-forecast
+
+x-airflow-common: &airflow-common
+  build: { context: ., dockerfile: docker/Dockerfile.airflow }
+  image: retail-forecast-airflow:latest
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://airflow:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres/airflow"
+    AIRFLOW__CORE__FERNET_KEY: "${AIRFLOW_FERNET_KEY:?Set AIRFLOW_FERNET_KEY in .env}"
+    AIRFLOW__WEBSERVER__SECRET_KEY: "${AIRFLOW_SECRET_KEY:?Set AIRFLOW_SECRET_KEY in .env}"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    RF_API_URL: http://api:8000
+    RF_API_KEY: "${RF_API_KEY:?Set RF_API_KEY in .env}"
+  volumes:
+    - ./orchestration/dags:/opt/airflow/dags:ro
+    - ./data:/opt/project/data
+    - ./models:/opt/project/models
+    - ./reports:/opt/project/reports
+    - ./configs:/opt/project/configs:ro
+    - airflow-logs:/opt/airflow/logs
+  depends_on:
+    postgres: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+      POSTGRES_DB: airflow
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow"]
+      interval: 10s
+      retries: 5
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - >
+        airflow db migrate &&
+        airflow users create --username "${AIRFLOW_ADMIN_USER:-admin}" --password "${AIRFLOW_ADMIN_PASSWORD:?Set AIRFLOW_ADMIN_PASSWORD in .env}"
+        --firstname Admin --lastname User --role Admin --email admin@example.com || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      postgres: { condition: service_healthy }
+      airflow-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      postgres: { condition: service_healthy }
+      airflow-init: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  api:
+    build: { context: ., dockerfile: docker/Dockerfile.api }
+    image: retail-forecast-api:latest
+    user: "${AIRFLOW_UID:-50000}:0"          # same uid as Airflow so shared volumes stay readable
+    ports: ["8000:8000"]
+    environment:
+      RF_API_KEY: "${RF_API_KEY:?Set RF_API_KEY in .env}"
+      RF_LOG_LEVEL: ${RF_LOG_LEVEL:-INFO}
+      RF_CORS_ORIGINS: ${RF_CORS_ORIGINS:-}
+    volumes:
+      - ./data/processed:/app/data/processed:ro
+      - ./models:/app/models:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # One-shot bootstrap / manual pipeline run:  docker compose --profile tools run --rm pipeline [command]
+  pipeline:
+    build: { context: ., dockerfile: docker/Dockerfile.api }
+    image: retail-forecast-api:latest
+    profiles: ["tools"]
+    user: "${AIRFLOW_UID:-50000}:0"
+    command: ["retail-forecast", "run-all"]
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./reports:/app/reports
+
+volumes:
+  pgdata:
+  airflow-logs:

@@ -1,0 +1,15 @@
+# syntax=docker/dockerfile:1
+FROM apache/airflow:2.10.5-python3.11
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+ && rm -rf /var/lib/apt/lists/*
+USER airflow
+# Isolated ML virtualenv: no dependency conflicts with Airflow's own pinned constraints.
+RUN python -m venv /home/airflow/venv-ml
+COPY --chown=airflow:root requirements/ /tmp/requirements/
+RUN /home/airflow/venv-ml/bin/pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+ && /home/airflow/venv-ml/bin/pip install --no-cache-dir -r /tmp/requirements/ml.txt
+COPY --chown=airflow:root pyproject.toml README.md /tmp/proj/
+COPY --chown=airflow:root src /tmp/proj/src
+RUN /home/airflow/venv-ml/bin/pip install --no-cache-dir --no-deps /tmp/proj
+ENV RF_PYTHON=/home/airflow/venv-ml/bin/python RF_PROJECT_ROOT=/opt/project

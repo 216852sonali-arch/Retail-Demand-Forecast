@@ -1,0 +1,128 @@
+// =====================================================================================
+//  Retail Demand Forecasting & Inventory Optimization - DAX measures
+//  Create an empty table `_Measures` (Enter data) and add these. Table names match data_model.md.
+// =====================================================================================
+
+// ---------- What-if parameter tables (Modeling ▸ New table) ----------
+// Service Level = GENERATESERIES ( 0.80, 0.995, 0.005 )
+// On Hand       = GENERATESERIES ( 0, 20000, 250 )
+// On Order      = GENERATESERIES ( 0, 20000, 250 )
+
+// ---------- Sales ----------
+Units Sold = SUM ( fact_sales_daily[units_sold] )
+
+Revenue (est.) = SUM ( fact_sales_daily[est_revenue] )
+
+Avg Daily Units =
+DIVIDE ( [Units Sold], CALCULATE ( DISTINCTCOUNT ( fact_sales_daily[date_key] ), fact_sales_daily[is_closed] = 0 ) )
+
+Units Sold LY = CALCULATE ( [Units Sold], SAMEPERIODLASTYEAR ( dim_date[date] ) )
+
+Units YoY % = DIVIDE ( [Units Sold] - [Units Sold LY], [Units Sold LY] )
+
+Units 28d Avg =
+AVERAGEX ( DATESINPERIOD ( dim_date[date], MAX ( dim_date[date] ), -28, DAY ), [Units Sold] )
+
+SNAP Day Lift % =
+VAR snap = CALCULATE ( [Avg Daily Units], dim_date[is_snap_day] = 1 )
+VAR nonsnap = CALCULATE ( [Avg Daily Units], dim_date[is_snap_day] = 0 )
+RETURN DIVIDE ( snap - nonsnap, nonsnap )
+
+// ---------- Forecast (serving model by default) ----------
+Forecast Units = SUM ( fact_forecast[forecast_units] )
+
+Future Forecast Units =
+CALCULATE ( [Forecast Units], fact_forecast[record_type] = "future", fact_forecast[is_serving_model] = 1 )
+
+Future Lower Units =
+CALCULATE ( SUM ( fact_forecast[lower_units] ), fact_forecast[record_type] = "future", fact_forecast[is_serving_model] = 1 )
+
+Future Upper Units =
+CALCULATE ( SUM ( fact_forecast[upper_units] ), fact_forecast[record_type] = "future", fact_forecast[is_serving_model] = 1 )
+
+Next 7 Days Forecast =
+VAR next7 =
+    TOPN (
+        7,
+        CALCULATETABLE ( VALUES ( fact_forecast[date_key] ), fact_forecast[record_type] = "future", ALL ( dim_date ) ),
+        fact_forecast[date_key], ASC
+    )
+RETURN CALCULATE ( [Future Forecast Units], ALL ( dim_date ), next7 )
+
+// ---------- Forecast accuracy (back-test rows only: they have actuals) ----------
+Backtest Actual Units =
+CALCULATE ( SUM ( fact_forecast[actual_units] ), fact_forecast[record_type] <> "future" )
+
+Backtest Forecast Units =
+CALCULATE ( SUM ( fact_forecast[forecast_units] ), fact_forecast[record_type] <> "future" )
+
+Abs Error Units =
+CALCULATE ( SUM ( fact_forecast[abs_error] ), fact_forecast[record_type] <> "future" )
+
+WAPE % = DIVIDE ( [Abs Error Units], [Backtest Actual Units] )
+
+Forecast Accuracy % = 1 - [WAPE %]
+
+MAPE % = CALCULATE ( AVERAGE ( fact_forecast[pct_error] ), fact_forecast[record_type] <> "future" )
+
+Bias % = DIVIDE ( [Backtest Forecast Units] - [Backtest Actual Units], [Backtest Actual Units] )
+
+Interval Coverage % =
+VAR withActual = FILTER ( fact_forecast, NOT ISBLANK ( fact_forecast[actual_units] ) )
+VAR inside =
+    FILTER (
+        withActual,
+        fact_forecast[actual_units] >= fact_forecast[lower_units]
+            && fact_forecast[actual_units] <= fact_forecast[upper_units]
+    )
+RETURN DIVIDE ( COUNTROWS ( inside ), COUNTROWS ( withActual ) )
+
+// Improvement of the selected model over the seasonal-naive benchmark (positive = better)
+WAPE Uplift vs Naive =
+VAR naive = CALCULATE ( [WAPE %], fact_forecast[model_name] = "seasonal_naive" )
+RETURN DIVIDE ( naive - [WAPE %], naive )
+
+Accuracy Status =
+SWITCH ( TRUE (), [Forecast Accuracy %] >= 0.92, "On target", [Forecast Accuracy %] >= 0.88, "Watch", "Action" )
+
+// ---------- Inventory plan (what-if driven) ----------
+Service Level Selected = SELECTEDVALUE ( 'Service Level'[Service Level], 0.95 )
+On Hand Selected = SELECTEDVALUE ( 'On Hand'[On Hand], 0 )
+On Order Selected = SELECTEDVALUE ( 'On Order'[On Order], 0 )
+
+Plan Daily Forecast = AVERAGE ( fact_inventory_plan[forecast_units] )
+
+Expected Demand (lead+review) = AVERAGE ( fact_inventory_plan[mu_protection_units] )
+
+Safety Stock (what-if) =
+NORM.S.INV ( [Service Level Selected] ) * AVERAGE ( fact_inventory_plan[sigma_protection_units] )
+
+Order-Up-To Level = [Expected Demand (lead+review)] + [Safety Stock (what-if)]
+
+Recommended Order Units =
+MAX ( 0, [Order-Up-To Level] - [On Hand Selected] - [On Order Selected] )
+
+Days of Cover = DIVIDE ( [On Hand Selected], [Plan Daily Forecast] )
+
+Stockout Risk Flag =
+IF ( [On Hand Selected] + [On Order Selected] < [Expected Demand (lead+review)], "HIGH", IF ( [Days of Cover] < 2, "MEDIUM", "LOW" ) )
+
+Recommended Order Value = [Recommended Order Units] * AVERAGE ( fact_inventory_plan[unit_cost] )
+
+// ---------- Policy simulation (test period) ----------
+Sim Demand = SUM ( fact_inventory_simulation[demand] )
+Sim Sales = SUM ( fact_inventory_simulation[sales] )
+Sim Lost Units = SUM ( fact_inventory_simulation[lost_sales] )
+Sim Fill Rate % = DIVIDE ( [Sim Sales], [Sim Demand] )
+Sim Avg On Hand = AVERAGE ( fact_inventory_simulation[on_hand_end] )
+Sim Stockout Days = CALCULATE ( DISTINCTCOUNT ( fact_inventory_simulation[date_key] ), fact_inventory_simulation[lost_sales] > 0 )
+Sim Inventory Turns (annualised) =
+DIVIDE ( DIVIDE ( [Sim Sales], DISTINCTCOUNT ( fact_inventory_simulation[date_key] ) ) * 365, [Sim Avg On Hand] )
+
+Total Policy Cost = SUM ( kpi_inventory_policy[total_cost] )
+
+// ---------- Model health ----------
+Serving Model Name = CALCULATE ( SELECTEDVALUE ( fact_forecast[model_name] ), fact_forecast[is_serving_model] = 1 )
+Model Run Id = SELECTEDVALUE ( fact_forecast[model_run_id] )
+Data Through = MAX ( fact_sales_daily[date_key] )
+Data Through (date) = LOOKUPVALUE ( dim_date[date], dim_date[date_key], [Data Through] )

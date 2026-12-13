@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+# Serving + pipeline image: FastAPI service and the `retail-forecast` CLI.
+FROM python:3.11-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY requirements/ requirements/
+# CPU-only PyTorch keeps the image ~1.5 GB smaller than the default CUDA wheel
+RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
+ && pip install -r requirements/api.txt
+COPY pyproject.toml README.md ./
+COPY src/ src/
+RUN pip install --no-deps .
+
+FROM python:3.11-slim AS runtime
+# libgomp1: OpenMP runtime required by XGBoost
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system app && useradd --system --gid app --home-dir /app app
+ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 RF_PROJECT_ROOT=/app
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+COPY configs/ configs/
+COPY data/sample/ data/sample/
+RUN mkdir -p data/processed data/marts data/raw/incoming models/registry reports/figures \
+ && chown -R app:app /app
+USER app
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=3).status == 200 else 1)"
+# One process per container (scale with replicas): /admin/reload then reloads the whole service.
+CMD ["uvicorn", "--factory", "retail_forecast.api.app:create_app", "--host", "0.0.0.0", "--port", "8000"]

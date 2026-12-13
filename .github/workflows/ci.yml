@@ -1,0 +1,47 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { python: ["3.10", "3.11", "3.12"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}", cache: pip }
+      - name: Install (CPU torch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements/dev.txt
+          pip install -e .
+      - run: ruff check .
+      - run: pytest --cov --cov-report=xml
+      - name: End-to-end pipeline on the sample data
+        run: |
+          retail-forecast run-all --fail-on-reject
+          retail-forecast validate
+      - uses: actions/upload-artifact@v4
+        with: { name: pipeline-reports-${{ matrix.python }}, path: "reports/\ndata/marts/" }
+
+  dag-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: Install Airflow with the official constraints
+        run: |
+          pip install "apache-airflow==2.10.5" pytest --constraint \
+            "https://raw.githubusercontent.com/apache/airflow/constraints-2.10.5/constraints-3.11.txt"
+      - run: pip install -e . --no-deps && pytest tests/test_dag.py
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/Dockerfile.api -t retail-forecast-api .
+      - run: docker build -f docker/Dockerfile.airflow -t retail-forecast-airflow .

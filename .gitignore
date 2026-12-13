@@ -1,0 +1,43 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Generated artefacts (reproducible with `make run-all`)
+data/processed/*
+!data/processed/.gitkeep
+data/raw/m5/
+data/raw/incoming/*
+!data/raw/incoming/.gitkeep
+models/registry/*
+!models/registry/.gitkeep
+reports/figures/*
+!reports/figures/.gitkeep
+reports/*.json
+mlruns/
+mlflow.db
+logs/
+# Marts: keep the baseline demo tables out of git by default; remove these lines to version them
+data/marts/*
+!data/marts/.gitkeep
+
+# Industrial panel demo artifacts are intentionally included for reproducible local startup.
+!data/industrial_demo/
+!data/industrial_demo/store_sku_daily.csv
+!models/panel/
+!models/panel/global_panel_model.joblib
+!models/panel/model_metadata.json
+!data/marts/industrial/
+!data/marts/industrial/*.csv

@@ -1,0 +1,101 @@
+# Retail Demand Forecasting & Inventory Optimization — central configuration.
+# Override any value with an env var:  RF__<SECTION>__<KEY>=value  (YAML-typed), e.g.
+#   RF__MODELS__LSTM__ENABLED=false   RF__INVENTORY__SERVICE_LEVEL=0.98
+project:
+  name: retail-demand-forecast
+  store_id: CA_1
+  state: CA
+  category: FOODS
+
+paths:
+  incoming_dir: data/raw/incoming
+  processed_dir: data/processed
+  marts_dir: data/marts
+  reports_dir: reports
+  registry_dir: models/registry
+
+etl:
+  source_type: daily_csv              # daily_csv | m5
+  daily_csv_globs:
+    - data/sample/daily_sales_sample.csv
+    - data/raw/incoming/*.csv
+  m5_dir: data/raw/m5                 # sales_train_validation.csv, calendar.csv, sell_prices.csv
+  closure_sales_threshold: 500        # days below this are treated as store closures (e.g. Dec 25)
+  min_rows: 400
+  max_staleness_days: null            # set e.g. 3 in production to fail on stale feeds
+  outlier_robust_z: 8.0
+  snap_mismatch_warn_ratio: 0.01
+
+features:
+  min_lag: 7                          # information gap: features for day t only use data <= t-7
+  lags: [7, 14, 21, 28]
+  rolling_windows: [7, 14, 28, 56]
+  level_column: rolling_mean_28       # XGBoost predicts sales / level (scale-free target)
+
+split:
+  test_days: 112
+  val_days: 112
+
+models:
+  seed: 42
+  xgboost:
+    enabled: true
+    early_stopping_rounds: 100
+    params:
+      n_estimators: 2000
+      learning_rate: 0.03
+      max_depth: 4
+      min_child_weight: 5
+      subsample: 0.8
+      colsample_bytree: 0.8
+      reg_lambda: 5.0
+      reg_alpha: 0.1
+      objective: reg:squarederror
+      tree_method: hist
+      random_state: 42
+      n_jobs: -1
+  lstm:
+    enabled: true
+    lookback_days: 56
+    horizon_days: 7
+    hidden_size: 64
+    num_layers: 2
+    dropout: 0.2
+    batch_size: 64
+    learning_rate: 0.002
+    weight_decay: 0.00001
+    max_epochs: 200
+    patience: 20
+    huber_delta: 0.1
+    grad_clip: 1.0
+    num_threads: 2
+  ensemble:
+    enabled: true
+    weight_grid_step: 0.05
+
+intervals:
+  coverage: 0.80
+
+backtest:
+  n_folds: 5
+  fold_days: 28
+
+promotion:
+  refit_on_full_data: true
+  max_degradation_vs_production: 0.02   # candidate may be at most 2% (relative) worse than production
+  min_improvement_vs_baseline: 0.05     # candidate must beat seasonal-naive WAPE by >= 5%
+
+forecast:
+  future_days: 28
+  max_horizon_days: 28
+  max_days_ahead: 90
+
+# Business assumptions — replace with real figures from finance / category management.
+inventory:
+  lead_time_days: 2
+  review_period_days: 1
+  service_level: 0.95
+  unit_cost: 2.30
+  order_cost: 75.0
+  holding_cost_rate: 0.22               # annual, fraction of unit cost
+  stockout_margin_per_unit: 0.98        # lost margin per unit of unmet demand

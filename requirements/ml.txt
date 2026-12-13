@@ -1,0 +1,4 @@
+-r base.txt
+xgboost>=2.0,<4
+# CPU-only PyTorch is enough for this model size. In Docker the CPU wheel index is used (see docker/).
+torch>=2.2,<3

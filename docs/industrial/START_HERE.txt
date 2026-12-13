@@ -1,0 +1,27 @@
+START HERE (Windows)
+====================
+
+1. Extract this project folder. Keep your existing .env file; never overwrite it with a template.
+2. Open PowerShell in the project root.
+3. Install the dashboard additions into the existing virtual environment:
+   .\.venv\Scripts\python.exe -m pip install -e ".[ml,api,dev,dashboard]"
+4. Generate the reproducible multi-store/SKU demo data and model:
+   .\scripts\prepare_industrial_demo.bat
+5. Start the Streamlit dashboard in its own terminal:
+   .\scripts\start_dashboard_windows.bat
+6. Open http://localhost:8501
+7. To expose the new multi-store/SKU endpoints, restart FastAPI after step 4:
+   .\scripts\start_api_windows.bat
+8. Open http://localhost:8000/docs. Use the same x-api-key (RF_API_KEY) as the original API.
+
+Useful endpoints:
+   GET  /v1/panel/catalog
+   POST /v1/panel/forecast
+   POST /v1/panel/inventory/recommendation
+
+The original pipeline, /v1/forecast and /v1/inventory/recommendation remain available.
+
+Run tests:
+   .\.venv\Scripts\python.exe -m pytest -q
+
+The included panel dataset is synthetic. It is for demonstration/testing only and must not be used for live purchase decisions.

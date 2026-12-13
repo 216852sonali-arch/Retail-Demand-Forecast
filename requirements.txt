@@ -1,0 +1,2 @@
+# Full runtime stack (pipeline + API). Developers: pip install -r requirements/dev.txt && pip install -e .
+-r requirements/api.txt
