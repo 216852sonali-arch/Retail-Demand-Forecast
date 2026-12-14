@@ -24,8 +24,13 @@ jobs:
         run: |
           retail-forecast run-all --fail-on-reject
           retail-forecast validate
-      - uses: actions/upload-artifact@v4
-        with: { name: pipeline-reports-${{ matrix.python }}, path: "reports/\ndata/marts/" }
+      - name: Upload pipeline artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-reports-${{ matrix.python }}
+          path: |
+            reports/
+            data/marts/
 
   dag-integrity:
     runs-on: ubuntu-latest
