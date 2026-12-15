@@ -20,10 +20,16 @@ def test_dags_import_cleanly():
 
 def test_retrain_dag_order_and_safety():
     bag = DagBag(dag_folder=str(DAGS), include_examples=False)
-    dag = bag.get_dag("retail_demand_retrain")
+    assert not bag.import_errors, bag.import_errors
+
+    dag = bag.dags.get("retail_demand_retrain")
+    assert dag is not None, "DAG 'retail_demand_retrain' was not loaded"
     order = _order(dag)
     assert (order.index("extract_transform_load") < order.index("validate_data_quality")
             < order.index("train_and_register") < order.index("export_powerbi_marts")
             < order.index("reload_api_models"))
     assert dag.catchup is False and dag.max_active_runs == 1
-    assert "train_and_register" not in _order(bag.get_dag("retail_demand_daily"))
+    daily_dag = bag.dags.get("retail_demand_daily")
+    assert daily_dag is not None, "DAG 'retail_demand_daily' was not loaded"
+
+    assert "train_and_register" not in _order(daily_dag)
