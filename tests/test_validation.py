@@ -19,7 +19,8 @@ def test_gap_duplicate_negative_detected():
     assert "continuous_daily" in [c.name for c in validate_daily_frame(gap, "t").errors]
     dup = pd.concat([df, df.iloc[[3]]])
     assert "unique_dates" in [c.name for c in validate_daily_frame(dup, "t").errors]
-    neg = df.copy(); neg.loc[5, "sales"] = -1
+    neg = df.copy()
+    neg.loc[5, "sales"] = -1
     assert "sales_non_negative" in [c.name for c in validate_daily_frame(neg, "t").errors]
 
 

@@ -247,11 +247,24 @@ def _write_reports(cfg: Config, meta: dict, pred_df: pd.DataFrame, serving: str)
 
         test = pred_df[pred_df["split"] == "test"]
         fig, ax = plt.subplots(figsize=(12, 4))
-        ax.plot(test["date"], test["actual"], label="Actual", lw=1.6)
+        ax.plot(test["date"], test["sales"], label="Actual", lw=1.2)
         ax.plot(test["date"], test[serving], label=f"Forecast ({serving})", lw=1.4)
-        ax.plot(test["date"], test["seasonal_naive"], label="Seasonal naive", lw=0.9, alpha=0.6)
-        ax.set_title("Held-out test period: forecast vs actual"); ax.set_ylabel("Units"); ax.legend()
-        fig.tight_layout(); fig.savefig(rep_dir / "figures" / "forecast_vs_actual.png", dpi=130); plt.close(fig)
+        ax.plot(
+            test["date"],
+            test["seasonal_naive"],
+            label="Seasonal naive",
+            lw=0.9,
+            alpha=0.6,
+        )
+        ax.set_title("Held-out test period: forecast vs actual")
+        ax.set_ylabel("Units")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(
+            rep_dir / "figures" / "forecast_vs_actual.png",
+            dpi=130,
+        )
+        plt.close(fig)
     except Exception as exc:  # noqa: BLE001 - plotting must never fail training
         log.warning("plotting skipped", extra={"error": str(exc)})
 

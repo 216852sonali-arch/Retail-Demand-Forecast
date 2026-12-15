@@ -29,8 +29,10 @@ def pipeline_lock(cfg, timeout_s: int = 3600):
     try:
         import fcntl
         lock_file = open(path, "a+b")
-        lock = lambda: fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        unlock = lambda: fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        def lock():
+            return fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        def unlock():
+            return fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     except ImportError:  # Windows
         import msvcrt
         lock_file = open(path, "a+b")

@@ -1,6 +1,6 @@
-import pandas as pd
+# import pandas as pd
 from retail_forecast.panel.data import FEATURES, add_panel_features, generate_demo_panel
-from retail_forecast.panel.model import PanelForecaster
+# from retail_forecast.panel.model import PanelForecaster
 
 
 def test_demo_panel_has_multiple_stores_products_and_stockout_labels(tmp_path):

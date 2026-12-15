@@ -9,9 +9,9 @@ import plotly.express as px
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from retail_forecast.panel.model import PanelForecaster
-from retail_forecast.panel.inventory import recommend_inventory
-from retail_forecast.profiling.report import profile
+from retail_forecast.panel.model import PanelForecaster  # noqa: E402
+from retail_forecast.panel.inventory import recommend_inventory  # noqa: E402
+from retail_forecast.profiling.report import profile  # noqa: E402
 
 DATA = ROOT / "data" / "industrial_demo" / "store_sku_daily.csv"
 MODEL = ROOT / "models" / "panel" / "global_panel_model.joblib"
